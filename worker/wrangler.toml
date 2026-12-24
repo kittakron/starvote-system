@@ -1,0 +1,6 @@
+name = "starvote-api"
+main = "index.js"
+compatibility_date = "2026-12-01"
+[vars]
+PROJECT_ID = "tidal-turbine-483610-j2"
+SITE_URL = "https://tidal-turbine-483610-j2.web.app"
