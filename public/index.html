@@ -1,0 +1,56 @@
+<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>STARVOTE</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kanit:wght@600&family=Sarabun:wght@400;600&display=swap"><link rel="stylesheet" href="style.css"></head><body class="intro">
+<nav><b id="brand">STARVOTE</b><a href="#rl" data-t="rounds"></a><a href="#grid" data-t="people"></a><a href="#how" data-t="how"></a><a href="#privacy" data-t="privacy"></a><select id="lang" aria-label="Language"><option value="">ไทย</option><option value="En">English</option></select><span id="bal"></span><button id="auth"></button></nav>
+<main><div class="hero" id="hero"><h1 id="title"></h1><p id="sub"></p></div>
+<p id="msg" role="status"></p><div class="podium" id="top" aria-label="อันดับ / Ranking"></div><h2 data-t="rounds"></h2><div class="grid" id="rl"></div>
+<h2 data-t="people"></h2><p><button id="buy"></button></p><div class="grid" id="grid"></div>
+<h2 id="how" data-t="how"></h2><p id="howText" style="white-space:pre-line"></p><h2 id="privacy" data-t="privacy"></h2><p id="privacyText" style="white-space:pre-line"></p></main>
+<script type="module">
+import {A,F,Fn,auth,db,fns,login,$,el} from "./fb.js";
+const T={"":{rounds:"รอบโหวต",people:"ผู้เข้าประกวด",how:"วิธีโหวต",privacy:"ความเป็นส่วนตัวและการคืนเงิน",in:"ล็อกอินด้วย Google",out:"ออกจากระบบ",open:"เปิดโหวต",closed:"ปิดโหวต",vote:"โหวต",pts:"คะแนน",buy:"ซื้อโหวต",free:"ฟรีเหลือ",paid:"ซื้อไว้",ok:"โหวตแล้ว",ask:"ซื้อกี่ชุด"},
+En:{rounds:"Rounds",people:"Contestants",how:"How to vote",privacy:"Privacy and refunds",in:"Sign in with Google",out:"Sign out",open:"Open",closed:"Closed",vote:"Vote",pts:"votes",buy:"Buy votes",free:"Free left",paid:"Bought",ok:"Vote recorded",ask:"How many packs?"}};
+let L="",site={free:100,price:10,pack:100},rounds=[],people={},me=null,user={},rid,off;
+const say=t=>$("msg").textContent=t, tr=(o,k)=>o[k+L]||o[k]||"";
+const isOpen=r=>r.open&&(!r.start||Date.now()>=Date.parse(r.start))&&(!r.end||Date.now()<=Date.parse(r.end));
+const call=async(name,data)=>{if(!auth.currentUser)await login();return (await Fn.httpsCallable(fns,name)(data)).data};
+const run=f=>async e=>{const b=e.target;b.disabled=true;try{await f()}catch(x){say(x.message)}b.disabled=false};
+function draw(){
+  const t=T[L];document.querySelectorAll("[data-t]").forEach(e=>e.textContent=t[e.dataset.t]);
+  $("brand").textContent=site.brand||"STARVOTE";
+  for(const [id,k] of [["title","title"],["sub","sub"],["howText","how"],["privacyText","privacy"]])$(id).textContent=tr(site,k);
+  $("hero").style.backgroundImage=site.banner?`url("${site.banner}")`:"";$("hero").style.backgroundSize="cover";
+  $("auth").textContent=me?t.out:t.in;
+  $("bal").textContent=me?`${t.free} ${Math.max(0,site.free-(user.freeUsed||0))} | ${t.paid} ${user.paid||0}`:"";
+  $("buy").textContent=`${t.buy} ${site.pack} = ${site.price} ฿`;
+  const R=rounds.find(r=>r.id===rid)||rounds.find(isOpen)||rounds[0];
+  $("top").textContent="";
+  const best=rounds.find(r=>r.id===rid)||rounds.find(isOpen)||rounds[0];
+  if(best){const list=best.ids.filter(i=>people[i]).sort((a,b)=>(best.scores[b]||0)-(best.scores[a]||0)).slice(0,3);
+    for(const k of [1,0,2]){const id=list[k];if(!id)continue;const c=people[id],p=el("div","",$("top"));p.className="pod";
+      p.style.setProperty("--c",["#f0cf7a","#cfd8e3","#e09a6b"][k]);p.style.setProperty("--h",["130px","95px","70px"][k]);
+      const img=el("img","",p);img.src=c.photo;img.alt=c.name;el("b",tr(c,"name"),p);el("strong",(best.scores[id]||0)+" "+t.pts,p);el("div",["👑1","2","3"][k],p)}}
+  $("rl").textContent="";$("grid").textContent="";
+  rounds.forEach(r=>{const a=el("article","",$("rl"));el("span",isOpen(r)?t.open:t.closed,a).className="status";el("h3",tr(r,"name"),a);
+    if(r.end)el("small",new Date(r.end).toLocaleString(L?"en-GB":"th-TH"),a);
+    el("button",r===R?"✓":"»",a).onclick=()=>{rid=r.id;draw()}});
+  if(!R)return;
+  R.ids.filter(i=>people[i]).sort((a,b)=>(R.scores[b]||0)-(R.scores[a]||0)).forEach((id,k)=>{
+    const c=people[id],a=el("article","",$("grid"));
+    const img=el("img","",a);img.src=c.photo;img.alt=c.name;img.style.cssText="width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:10px";
+    el("h3",`#${c.number} ${tr(c,"name")}`,a);el("p",tr(c,"bio"),a);el("strong",`${k+1}. ${R.scores[id]||0} ${t.pts}`,a);
+    const n=el("input","",a);n.type="number";n.min=1;n.value=1;
+    const b=el("button",isOpen(R)?t.vote:t.closed,a);b.disabled=!isOpen(R);
+    b.onclick=run(async()=>{await call("vote",{rid:R.id,id,n:Number(n.value)});say(t.ok)});
+  });
+}
+F.onSnapshot(F.doc(db,"settings","site"),d=>{site={...site,...d.data()};draw()});
+F.onSnapshot(F.collection(db,"contestants"),s=>{people={};s.forEach(d=>people[d.id]=d.data());draw()});
+F.onSnapshot(F.query(F.collection(db,"rounds"),F.orderBy("order")),s=>{rounds=s.docs.map(d=>({id:d.id,...d.data()}));draw()});
+A.onAuthStateChanged(auth,u=>{me=u;user={};off?.();if(u)off=F.onSnapshot(F.doc(db,"users",u.uid),d=>{user=d.data()||{};draw()});draw()});
+$("auth").onclick=run(()=>me?A.signOut(auth):login());
+$("buy").onclick=run(async()=>{const packs=Number(prompt(T[L].ask,"1"));if(packs)location.href=(await call("buy",{packs})).url});
+$("lang").onchange=e=>{L=e.target.value;draw()};
+for(let i=0;i<30;i++){const d=el("i","",$("hero"));d.style.left=Math.random()*100+"%";d.style.animationDuration=4+Math.random()*7+"s";d.style.animationDelay=-Math.random()*10+"s"}
+setTimeout(()=>document.body.classList.remove("intro"),1500);setInterval(draw,60000);
+if(location.search==="?paid=1")say("กำลังตรวจสอบการชำระเงิน / Checking payment");
+</script></body></html>

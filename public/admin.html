@@ -1,0 +1,57 @@
+<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>แอดมิน</title><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kanit:wght@600&family=Sarabun:wght@400;600&display=swap"><link rel="stylesheet" href="style.css"></head><body class="intro">
+<main><h1>หลังบ้าน</h1><p><button id="auth">ล็อกอิน / ออก</button> <span id="msg" role="status"></span></p>
+<h2>ข้อความและตั้งค่าเว็บ</h2><div class="grid" id="site"></div>
+<h2>ผู้เข้าประกวด</h2><div class="grid" id="people"></div>
+<h2>รอบโหวต</h2><div class="grid" id="rounds"></div>
+<h2>การชำระเงิน</h2><ol id="pays"></ol></main>
+<script type="module">
+import {A,F,S,auth,db,store,login,$,el} from "./fb.js";
+const say=t=>$("msg").textContent=t;
+let people=[],started=false;
+$("auth").onclick=()=>auth.currentUser?A.signOut(auth):login();
+// fields: [key,label,type]
+function form(box,fields,data,save,remove){
+  const a=el("article","",box),get={};
+  for(const [k,label,type="text"] of fields){
+    const l=el("label",label,a),i=el(type==="area"?"textarea":"input","",l);i.style.width="100%";
+    if(type!=="area")i.type=type;
+    if(type==="checkbox")i.checked=!!data[k];
+    else if(type==="datetime-local"){if(data[k]){const d=new Date(data[k]);i.value=new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,16)}}
+    else if(type!=="file")i.value=data[k]??"";
+    get[k]=async()=>{
+      if(type==="checkbox")return i.checked;
+      if(type==="number")return Number(i.value);
+      if(type==="datetime-local")return i.value?new Date(i.value).toISOString():"";
+      if(type!=="file")return i.value.trim();
+      if(!i.files[0])return data[k]||"";
+      const r=S.ref(store,"photos/"+crypto.randomUUID());await S.uploadBytes(r,i.files[0]);return S.getDownloadURL(r);
+    };
+  }
+  let ticks;
+  if(fields.some(f=>f[0]==="name")&&box.id==="rounds"){
+    el("b","คนในรอบนี้",a);
+    ticks=people.map(p=>{const l=el("label","",a),c=el("input","",l);c.type="checkbox";c.value=p.id;c.checked=data.ids?.includes(p.id);l.append(` #${p.number} ${p.name}`);return c});
+  }
+  el("button","บันทึก",a).onclick=async()=>{try{say("กำลังบันทึก...");const v={};for(const k in get)v[k]=await get[k]();if(ticks)v.ids=ticks.filter(c=>c.checked).map(c=>c.value);await save(v);say("บันทึกแล้ว")}catch(x){say(x.message)}};
+  if(remove){const b=el("button","ลบ",a);b.className="alt";b.onclick=()=>confirm("ยืนยันการลบ?")&&remove().catch(x=>say(x.message))}
+}
+const PF=[["number","หมายเลข","number"],["name","ชื่อ"],["nameEn","ชื่อ (อังกฤษ)"],["bio","แนะนำตัว","area"],["bioEn","แนะนำตัว (อังกฤษ)","area"],["photo","รูป","file"]];
+const RF=[["order","ลำดับ","number"],["name","ชื่อรอบ"],["nameEn","ชื่อรอบ (อังกฤษ)"],["open","เปิดโหวต","checkbox"],["start","เริ่ม","datetime-local"],["end","สิ้นสุด","datetime-local"]];
+const SF=[["brand","ชื่อเว็บ"],["banner","รูปแบนเนอร์","file"],["title","หัวข้อใหญ่"],["titleEn","หัวข้อ (อังกฤษ)"],["sub","คำโปรย"],["subEn","คำโปรย (อังกฤษ)"],["how","วิธีโหวต","area"],["howEn","วิธีโหวต (อังกฤษ)","area"],["privacy","ความเป็นส่วนตัว/คืนเงิน","area"],["privacyEn","Privacy/refunds","area"],["free","โหวตฟรีต่อบัญชี","number"],["price","ราคาต่อชุด (บาท ขั้นต่ำ 10)","number"],["pack","โหวตต่อชุด","number"]];
+const all=async n=>(await F.getDocs(F.collection(db,n))).docs.map(d=>({id:d.id,ref:d.ref,...d.data()}));
+async function load(){
+  const site=(await F.getDoc(F.doc(db,"settings","site"))).data()||{free:100,price:10,pack:100};
+  people=(await all("contestants")).sort((a,b)=>a.number-b.number);
+  const rounds=(await all("rounds")).sort((a,b)=>a.order-b.order);
+  for(const id of ["site","people","rounds","pays"])$(id).textContent="";
+  const then=p=>p.then(load);
+  form($("site"),SF,site,v=>F.setDoc(F.doc(db,"settings","site"),v));
+  for(const p of [...people,{}])form($("people"),PF,p,v=>then(p.ref?F.updateDoc(p.ref,v):F.addDoc(F.collection(db,"contestants"),v)),p.ref&&(()=>then(F.deleteDoc(p.ref))));
+  for(const r of [...rounds,{}]){
+    form($("rounds"),RF,r,v=>then(r.ref?F.updateDoc(r.ref,v):F.addDoc(F.collection(db,"rounds"),{...v,scores:{}})),r.ref&&(()=>then(F.deleteDoc(r.ref))));
+  }
+  (await all("payments")).forEach(p=>el("li",`${p.at.toDate().toLocaleString("th-TH")} : ${p.satang/100} บาท, ${p.votes} โหวต (${p.uid})`,$("pays")));
+}
+A.onAuthStateChanged(auth,u=>{say(u?"UID: "+u.uid:"กรุณาล็อกอิน");if(u)load().catch(x=>say("UID: "+u.uid+" | "+x.message))});
+</script></body></html>
